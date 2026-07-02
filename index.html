@@ -1,0 +1,549 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>เกม AR นับสัตว์มหาสนุก: ฉันมีกี่ตัว</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Mitr:wght@400;600&display=swap');
+        body {
+            font-family: 'Mitr', sans-serif;
+            overflow: hidden;
+            background: linear-gradient(135deg, #fef08a, #bbf7d0);
+            user-select: none;
+        }
+        #webcam {
+            transform: scaleX(-1);
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            opacity: 0;
+        }
+    </style>
+</head>
+<body class="w-screen h-screen flex flex-col items-center justify-center p-2 md:p-4">
+
+    <div class="w-full max-w-5xl flex justify-between items-center mb-2 px-4">
+        <div class="bg-white px-6 py-2 rounded-full shadow-lg border-4 border-indigo-400">
+            <span class="text-xl md:text-2xl font-bold text-indigo-600">✨ ข้อที่: <span id="questionCount">1</span>/5</span>
+        </div>
+        
+        <div id="timerContainer" class="bg-white px-8 py-2 rounded-full shadow-lg border-4 border-emerald-400">
+            <span id="timerText" class="text-xl md:text-3xl font-bold text-emerald-600">🏫 โหมดฝึกฝน</span>
+        </div>
+        
+        <div class="bg-white px-6 py-2 rounded-full shadow-lg border-4 border-amber-400">
+            <span class="text-xl md:text-2xl font-bold text-amber-600">🏆 คะแนน: <span id="scoreLabel">0</span></span>
+        </div>
+    </div>
+
+    <div class="relative w-full max-w-5xl aspect-[4/3] bg-slate-900 border-8 border-white rounded-3xl shadow-2xl overflow-hidden">
+        <canvas id="gameCanvas" class="w-full h-full absolute inset-0 z-10"></canvas>
+
+        <div id="loadingOverlay" class="absolute inset-0 bg-slate-900 z-50 flex flex-col items-center justify-center text-white p-6">
+            <div class="animate-spin rounded-full h-16 w-16 border-t-4 border-b-4 border-amber-400 mb-4"></div>
+            <h2 class="text-2xl font-bold text-yellow-300 animate-pulse">กำลังปลุกสมองกล AR สแกนระบบ 2 มือ...</h2>
+            <p class="text-sm text-slate-400 mt-2">กรุณาอนุญาตให้ใช้งานกล้องถ่ายรูปเมื่อมีระบบแจ้งเตือน</p>
+        </div>
+
+        <div id="screenOverlay" class="absolute inset-0 bg-black/70 z-40 flex flex-col items-center justify-center text-white p-6 transition-all">
+            
+            <div id="startScreen" class="text-center w-full max-w-2xl">
+                <h1 class="text-4xl md:text-6xl font-bold text-yellow-300 mb-2 drop-shadow-lg">✨ เกม "ฉันมีกี่ตัว" ✨</h1>
+                <p class="text-base md:text-lg mb-6 text-slate-200">
+                    สนุกกับคณิตศาสตร์เสมือนจริง! ยกมือขึ้นมาตรงหน้ากล้อง <br>
+                    แล้วใช้ปลายนิ้วชี้จิ้มค้างที่ลูกโป่งตัวเลขเพื่อตอบคำถามได้เลยจ้า
+                </p>
+                
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-lg mx-auto mb-6">
+                    <button onclick="selectMode('practice')" class="bg-gradient-to-br from-emerald-400 to-teal-500 hover:from-emerald-500 hover:to-teal-600 text-white font-bold p-4 rounded-2xl shadow-md cursor-pointer border-4 border-transparent hover:border-white transition-all">
+                        <div class="text-2xl mb-1">🏫 โหมดฝึกฝน</div>
+                        <div class="text-xs font-normal opacity-90">เล่นสบาย ๆ ไม่จำกัดเวลา เหมาะสำหรับเริ่มฝึกนับ</div>
+                    </button>
+                    <button onclick="selectMode('timed')" class="bg-gradient-to-br from-rose-400 to-orange-500 hover:from-rose-500 hover:to-orange-600 text-white font-bold p-4 rounded-2xl shadow-md cursor-pointer border-4 border-transparent hover:border-white transition-all">
+                        <div class="text-2xl mb-1">⏱️ โหมดจับเวลา</div>
+                        <div class="text-xs font-normal opacity-90">ตื่นเต้นท้าทาย! มีเวลาจำกัดข้อละ 10 วินาที</div>
+                    </button>
+                </div>
+                
+                <div class="bg-white/10 backdrop-blur-md border border-white/20 p-4 rounded-2xl mb-2 shadow-inner">
+                    <p class="text-xs text-slate-300 tracking-wider">🖥️ พัฒนาโดยคุณครู</p>
+                    <p class="text-xl font-bold text-amber-300 mt-0.5">นางวราภรณ์  นฤมลต์</p>
+                    <p class="text-xs text-emerald-300">โรงเรียนวัดใหญ่(นากประสุตประชานุสรณ์) สพป.ชัยนาท</p>
+                </div>
+            </div>
+
+            <div id="endScreen" class="text-center w-full max-w-2xl hidden">
+                <h1 id="endTitle" class="text-5xl md:text-7xl font-bold mb-4 text-emerald-400">สุดยอดไปเลย! 🎉</h1>
+                <p class="text-2xl md:text-3xl mb-6 text-yellow-200">หนูๆ ได้คะแนนรวมทั้งสิ้น <span id="finalScore" class="font-bold text-white text-4xl">0</span> คะแนน!</p>
+                
+                <div class="bg-white/10 backdrop-blur-md border border-white/20 p-4 rounded-2xl mb-8 shadow-inner">
+                    <p class="text-xs text-slate-300 tracking-wider">🖥️ ผลงานนวัตกรรมสื่อการสอนโดย</p>
+                    <p class="text-xl font-bold text-amber-300 mt-0.5">นางวราภรณ์  นฤมลต์</p>
+                    <p class="text-xs text-emerald-300">โรงเรียนวัดใหญ่(นากประสุตประชานุสรณ์) สพป.ชัยนาท</p>
+                </div>
+
+                <button onclick="returnToMenu()" class="bg-gradient-to-r from-amber-400 to-orange-500 text-white font-bold text-xl px-10 py-4 rounded-full shadow-lg hover:scale-105 active:scale-95 transition-all cursor-pointer">
+                    กลับหน้าหลักเลือกโหมดใหม่ 🔄
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="mt-2 text-xs md:text-sm bg-white/60 text-slate-700 px-4 py-1.5 rounded-full shadow-inner">
+        📡 Status: <span id="statusLabel" class="text-red-500 font-bold">กำลังเชื่อมต่อกล้อง...</span>
+    </div>
+
+    <video id="webcam" autoplay playsinline muted></video>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const video = document.getElementById('webcam');
+
+        const BASE_WIDTH = 1024;
+        const BASE_HEIGHT = 768;
+        canvas.width = BASE_WIDTH;
+        canvas.height = BASE_HEIGHT;
+
+        let gameState = 'START'; 
+        let gameMode = 'practice'; 
+        let currentQuestion = 1;
+        let score = 0;
+        let countdown = 10;
+        let timerId = null;
+
+        const ANIMAL_POOL = [
+            { emoji: '🧸', name: 'ตุ๊กตาหมี' },
+            { emoji: '🐰', name: 'กระต่ายน้อย' },
+            { emoji: '🦁', name: 'สิงโตเจ้าป่า' },
+            { emoji: '🐘', name: 'พี่ช้างยิ้ม' },
+            { emoji: '🐱', name: 'น้องแมวเหมียว' },
+            { emoji: '🦆', name: 'เป็ดก้าบก้าบ' }
+        ];
+
+        let currentAnimal = null;
+        let currentCount = 0;
+        let choices = [];
+        let bubbles = [];
+
+        let activePointers = []; 
+        let hoverTimer = 0; 
+        let hoveredBubbleIndex = null;
+        let particles = [];
+        let winAnimals = [];
+
+        // --- ระบบเสียงวิทยาศาสตร์การศึกษา ---
+        function playSound(type) {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                if (type === 'correct') {
+                    [523.25, 659.25, 783.99, 1046.50].forEach((freq, idx) => {
+                        setTimeout(() => {
+                            let osc = audioCtx.createOscillator();
+                            let gain = audioCtx.createGain();
+                            osc.type = 'sine';
+                            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                            gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+                            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                            osc.connect(gain);
+                            gain.connect(audioCtx.destination);
+                            osc.start();
+                            osc.stop(audioCtx.currentTime + 0.3);
+                        }, idx * 80);
+                    });
+                } else if (type === 'wrong') {
+                    let osc = audioCtx.createOscillator();
+                    let gain = audioCtx.createGain();
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(180, audioCtx.currentTime);
+                    osc.frequency.linearRampToValueAtTime(100, audioCtx.currentTime + 0.4);
+                    gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.4);
+                }
+            } catch (e) {}
+        }
+
+        function speak(text) {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'th-TH';
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        // --- ระบบคำถามและบับเบิ้ล ---
+        function selectMode(mode) {
+            gameMode = mode;
+            
+            const timerContainer = document.getElementById('timerContainer');
+            if (gameMode === 'timed') {
+                timerContainer.className = "bg-white px-8 py-2 rounded-full shadow-lg border-4 border-rose-400";
+                document.getElementById('timerText').innerHTML = `⏱️ <span id="timerLabel">10</span> วินาที`;
+            } else {
+                timerContainer.className = "bg-white px-8 py-2 rounded-full shadow-lg border-4 border-emerald-400";
+                document.getElementById('timerText').innerHTML = `🏫 โหมดฝึกฝน`;
+            }
+
+            actionStart();
+        }
+
+        function makeQuestion() {
+            currentAnimal = ANIMAL_POOL[Math.floor(Math.random() * ANIMAL_POOL.length)];
+            currentCount = Math.floor(Math.random() * 10) + 1; 
+
+            let choiceSet = new Set([currentCount]);
+            while (choiceSet.size < 3) {
+                choiceSet.add(Math.floor(Math.random() * 10) + 1);
+            }
+            choices = Array.from(choiceSet).sort((a, b) => a - b);
+
+            const xPositions = [BASE_WIDTH * 0.25, BASE_WIDTH * 0.5, BASE_WIDTH * 0.75];
+            bubbles = choices.map((val, idx) => ({
+                x: xPositions[idx],
+                y: BASE_HEIGHT - 180,
+                radius: 75,
+                value: val,
+                isCorrect: val === currentCount,
+                color: idx === 0 ? 'rgba(239, 68, 68, 0.85)' : idx === 1 ? 'rgba(59, 130, 246, 0.85)' : 'rgba(34, 197, 94, 0.85)'
+            }));
+
+            document.getElementById('questionCount').innerText = currentQuestion;
+            speak(`มี ${currentAnimal.name} อยู่กี่ตัวในจอจ๊ะ?`);
+
+            if (timerId) clearInterval(timerId);
+            if (gameMode === 'timed') {
+                countdown = 10;
+                document.getElementById('timerLabel').innerText = countdown;
+                timerId = setInterval(() => {
+                    if (gameState === 'PLAYING') {
+                        countdown--;
+                        document.getElementById('timerLabel').innerText = countdown;
+                        if (countdown <= 0) {
+                            checkAnswer(null); 
+                        }
+                    }
+                }, 1000);
+            }
+        }
+
+        function checkAnswer(bubble) {
+            if (timerId) clearInterval(timerId);
+            gameState = 'QUESTION_END';
+
+            if (bubble && bubble.isCorrect) {
+                score += 10;
+                document.getElementById('scoreLabel').innerText = score;
+                playSound('correct');
+                for(let i=0; i<40; i++) {
+                    particles.push({
+                        x: bubble.x, y: bubble.y,
+                        vx: (Math.random() - 0.5) * 15, vy: (Math.random() - 0.5) * 15,
+                        radius: Math.random() * 8 + 4,
+                        color: `hsl(${Math.random() * 360}, 100%, 70%)`,
+                        alpha: 1
+                    });
+                }
+                speak("ถูกต้องแล้วจ้า!");
+            } else {
+                playSound('wrong');
+                speak("อุ๊ย! ผิดไปนิดเดียวนะ");
+            }
+
+            setTimeout(() => {
+                if (currentQuestion < 5) {
+                    currentQuestion++;
+                    gameState = 'PLAYING';
+                    makeQuestion();
+                } else {
+                    finishGame();
+                }
+            }, 2500);
+        }
+
+        function finishGame() {
+            if (timerId) clearInterval(timerId);
+            gameState = 'GAMEOVER';
+            document.getElementById('finalScore').innerText = score;
+            document.getElementById('screenOverlay').classList.remove('hidden');
+            document.getElementById('startScreen').classList.add('hidden');
+            document.getElementById('endScreen').classList.remove('hidden');
+
+            const titleElement = document.getElementById('endTitle');
+            if (score >= 40) {
+                titleElement.innerText = "🎉 เก่งยอดเยี่ยมไปเลยจ้า 🎉";
+                speak(`ยินดีด้วยจ้า! หนูได้คะแนนไปทั้งหมด ${score} คะแนน`);
+                for(let i=0; i<20; i++) {
+                    winAnimals.push({
+                        x: Math.random() * (BASE_WIDTH - 200) + 100,
+                        y: BASE_HEIGHT + 100,
+                        vy: -(Math.random() * 10 + 12),
+                        emoji: currentAnimal ? currentAnimal.emoji : '🧸'
+                    });
+                }
+            } else {
+                titleElement.innerText = "✌️ พยายามได้ดีมากจ้า! ✌️";
+                speak(`เก่งมากเลย ได้ไปทั้งหมด ${score} คะแนน`);
+            }
+        }
+
+        function returnToMenu() {
+            winAnimals = [];
+            gameState = 'START';
+            document.getElementById('screenOverlay').classList.remove('hidden');
+            document.getElementById('startScreen').classList.remove('hidden');
+            document.getElementById('endScreen').classList.add('hidden');
+        }
+
+        // --- ตั้งค่าระบบสแกน Multi-Hand Tracking ---
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 2, 
+            modelComplexity: 1,
+            minDetectionConfidence: 0.5,
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults((results) => {
+            activePointers = []; 
+
+            if (results.multiHandLandmarks && results.multiHandedness) {
+                for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+                    const handLandmarks = results.multiHandLandmarks[i];
+                    const handedness = results.multiHandedness[i]; 
+                    const indexFingerTip = handLandmarks[8]; 
+
+                    activePointers.push({
+                        x: (1 - indexFingerTip.x) * BASE_WIDTH,
+                        y: indexFingerTip.y * BASE_HEIGHT,
+                        label: handedness.label 
+                    });
+                }
+            }
+        });
+
+        const camera = new Camera(video, {
+            onFrame: async () => {
+                await hands.send({ image: video });
+            },
+            width: 640,
+            height: 480
+        });
+
+        camera.start()
+            .then(() => {
+                document.getElementById('loadingOverlay').classList.add('hidden');
+                document.getElementById('statusLabel').innerText = "🟢 ระบบ AR สแกนสองมือพร้อมทำงาน ยินดีต้อนรับสู่ห้องเรียนคุณครูวราภรณ์";
+                document.getElementById('statusLabel').className = "text-emerald-600 font-bold";
+            })
+            .catch(err => {
+                document.getElementById('loadingOverlay').innerHTML = "<h2 class='text-red-400 text-xl font-bold'>❌ ไม่สามารถเชื่อมต่อกล้องได้</h2>";
+            });
+
+        // --- ลูปหลักการประมวลผลกราฟิกและฟิสิกส์ (60FPS) ---
+        function updateGame() {
+            if (gameState === 'PLAYING' && activePointers.length > 0) {
+                let insideAny = false;
+                let currentTargetBubbleIdx = null;
+
+                for (let p of activePointers) {
+                    bubbles.forEach((b, idx) => {
+                        const dist = Math.hypot(p.x - b.x, p.y - b.y);
+                        if (dist < b.radius) {
+                            insideAny = true;
+                            currentTargetBubbleIdx = idx;
+                        }
+                    });
+                }
+
+                if (insideAny) {
+                    if (hoveredBubbleIndex === currentTargetBubbleIdx) {
+                        hoverTimer += 1 / 60;
+                        if (hoverTimer >= 1.5) { 
+                            checkAnswer(bubbles[hoveredBubbleIndex]);
+                            hoveredBubbleIndex = null;
+                            hoverTimer = 0;
+                        }
+                    } else {
+                        hoveredBubbleIndex = currentTargetBubbleIdx;
+                        hoverTimer = 0;
+                    }
+                } else {
+                    hoveredBubbleIndex = null;
+                    hoverTimer = 0;
+                }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx; p.y += p.vy;
+                p.alpha -= 0.02;
+                if (p.alpha <= 0) particles.splice(i, 1);
+            }
+
+            if (gameState === 'GAMEOVER') {
+                winAnimals.forEach(wa => {
+                    wa.vy += 0.3;
+                    wa.y += wa.vy;
+                });
+            }
+        }
+
+        function drawGame() {
+            ctx.clearRect(0, 0, BASE_WIDTH, BASE_HEIGHT);
+
+            // วาดกล้องหลังแบบกระจกเงา พร้อมใส่ฟิลเตอร์เร่งความสว่าง (Brightness) และความคมชัด (Contrast)
+            ctx.save();
+            ctx.globalAlpha = 0.45; // ปรับความเข้มพื้นหลังเพิ่มขึ้นเล็กน้อยจาก 0.35 เป็น 0.45 เพื่อให้เห็นตัวคนชัดขึ้น
+            
+            // 💡 บรรทัดนี้ช่วยปรับฟิลเตอร์ดิจิทัล เร่งความสว่างจากกล้องขึ้น 140% และคอนทราสต์ 110% ครับ
+            ctx.filter = "brightness(140%) contrast(110%)"; 
+            
+            ctx.translate(BASE_WIDTH, 0);
+            ctx.scale(-1, 1);
+            ctx.drawImage(video, 0, 0, BASE_WIDTH, BASE_HEIGHT);
+            ctx.restore();
+            
+            // ล้างค่าฟิลเตอร์หลังวาดภาพกล้องเสร็จ เพื่อไม่ให้กระทบกราฟิกเกมส่วนอื่น
+            ctx.filter = "none"; 
+
+            if (gameState === 'PLAYING' || gameState === 'QUESTION_END') {
+                // บอร์ดคำถาม
+                ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+                ctx.beginPath();
+                ctx.roundRect(80, 40, BASE_WIDTH - 160, 240, 24);
+                ctx.fill();
+
+                ctx.fillStyle = "#1e293b";
+                ctx.font = "bold 32px Mitr";
+                ctx.textAlign = "center";
+                ctx.fillText(`มี "${currentAnimal.name}" อยู่ทั้งหมดกี่ตัวหนอ? 🌟`, BASE_WIDTH / 2, 90);
+
+                // วาดสัตว์ตามจำนวนโจทย์
+                const startX = (BASE_WIDTH - (Math.min(currentCount, 5) * 110)) / 2 + 55;
+                for (let i = 0; i < currentCount; i++) {
+                    const row = Math.floor(i / 5);
+                    const col = i % 5;
+                    const animX = startX + (col * 110);
+                    const animY = 160 + (row * 85);
+                    
+                    ctx.save();
+                    ctx.font = "65px Arial";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    const bounce = Math.sin(Date.now() * 0.005 + i) * 8;
+                    ctx.fillText(currentAnimal.emoji, animX, animY + bounce);
+                    ctx.restore();
+                }
+
+                // วาดบับเบิ้ลตัวเลือก 3 ลูก
+                bubbles.forEach((b, idx) => {
+                    ctx.save();
+                    const isHovered = (hoveredBubbleIndex === idx);
+                    const currentRadius = isHovered ? b.radius + 12 : b.radius;
+
+                    ctx.shadowColor = "rgba(0,0,0,0.3)";
+                    ctx.shadowBlur = 15;
+                    ctx.fillStyle = b.color;
+                    ctx.beginPath();
+                    ctx.arc(b.x, b.y, currentRadius, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.lineWidth = 6;
+                    ctx.strokeStyle = '#ffffff';
+                    ctx.stroke();
+
+                    ctx.shadowBlur = 0;
+                    ctx.fillStyle = "#ffffff";
+                    ctx.font = "bold 60px Mitr";
+                    ctx.textAlign = "center";
+                    ctx.textBaseline = "middle";
+                    ctx.fillText(b.value, b.x, b.y + 4);
+
+                    if (isHovered) {
+                        ctx.strokeStyle = '#facc15';
+                        ctx.lineWidth = 10;
+                        ctx.beginPath();
+                        ctx.arc(b.x, b.y, b.radius + 5, -Math.PI / 2, (-Math.PI / 2) + (Math.PI * 2 * (hoverTimer / 1.5)));
+                        ctx.stroke();
+                    }
+                    ctx.restore();
+                });
+            }
+
+            particles.forEach(p => {
+                ctx.save();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            });
+
+            if (gameState === 'GAMEOVER') {
+                winAnimals.forEach(wa => {
+                    ctx.save();
+                    ctx.font = "90px Arial";
+                    ctx.fillText(wa.emoji, wa.x, wa.y);
+                    ctx.restore();
+                });
+            }
+
+            activePointers.forEach(p => {
+                ctx.save();
+                ctx.shadowColor = "rgba(0,0,0,0.5)";
+                ctx.shadowBlur = 10;
+                
+                if (p.label === "Left") {
+                    ctx.fillStyle = "#ec4899"; 
+                } else {
+                    ctx.fillStyle = "#eab308"; 
+                }
+
+                ctx.strokeStyle = "#ffffff";
+                ctx.lineWidth = 4;
+                
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 20, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 35, 0, Math.PI * 2);
+                ctx.setLineDash([6, 6]);
+                ctx.stroke();
+                ctx.restore();
+            });
+        }
+
+        function gameLoop() {
+            updateGame();
+            drawGame();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function actionStart() {
+            score = 0;
+            currentQuestion = 1;
+            gameState = 'PLAYING';
+            document.getElementById('scoreLabel').innerText = score;
+            document.getElementById('screenOverlay').classList.add('hidden');
+            makeQuestion();
+        }
+
+        gameLoop();
+    </script>
+</body>
+</html>
